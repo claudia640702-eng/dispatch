@@ -434,9 +434,13 @@ async function acceptOrder(orderId) {
 }
 
 async function rejectOrder(orderId) {
-  if (!isOwnerUnlocked) return alert('請先解鎖店家功能才能轉派');
   const order = orders.find(o => o.id === orderId);
-  if (!order || !confirm('確定拒絕 / 轉派這筆？')) return;
+  if (!order) return;
+  // 只有自己的單，或已解鎖店家，才能拒絕/轉派
+  if (order.driverId !== myDriverId && !isOwnerUnlocked) {
+    return alert('只能拒絕自己的訂單，或請先解鎖店家功能');
+  }
+  if (!confirm('確定拒絕 / 轉派這筆？')) return;
   try {
     const rejectedBy = [...(order.rejectedBy || []), order.driverName || '未知'];
     await updateDoc(doc(db, 'orders', orderId), { status: 'rejected', driverId: null, driverName: null, rejectedBy });
@@ -584,6 +588,7 @@ function render() {
   const active = orders.filter(o => ['pending', 'accepted', 'rejected'].includes(o.status));
   document.getElementById('activeOrders').innerHTML = active.length ? active.map(o => {
     const timedOut = isTimedOut(o);
+    const canReject = isOwnerUnlocked || o.driverId === myDriverId;
     return `<div class="order-item ${o.driverId === myDriverId ? 'my-order' : ''}">
       <div>
         <strong>#${o.orderNumber}</strong> → ${o.driverName || '未指派'} ${statusLabel(o)}<br>
@@ -594,7 +599,7 @@ function render() {
       </div>
       <div class="flex" style="width:auto;">
         ${o.status === 'accepted' ? `<button class="secondary small-btn" data-action="complete" data-id="${o.id}">完成</button>` : ''}
-        ${isOwnerUnlocked && (o.status === 'pending' || o.status === 'rejected' || timedOut) ? `<button class="warning small-btn" data-action="reject" data-id="${o.id}">轉派下一位</button>` : ''}
+        ${canReject && (o.status === 'pending' || o.status === 'rejected' || timedOut) ? `<button class="warning small-btn" data-action="reject" data-id="${o.id}">轉派下一位</button>` : ''}
         ${isOwnerUnlocked ? `<button class="danger small-btn" data-action="cancel" data-id="${o.id}">取消</button>` : ''}
       </div>
     </div>`;
