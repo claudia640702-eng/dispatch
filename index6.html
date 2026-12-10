@@ -37,7 +37,7 @@ button.small-btn { width: auto; padding: 6px 10px; margin: 0 2px; font-size: 0.8
 .queue-tag { font-size: 0.75rem; color: #1a73e8; margin-left: 6px; }
 .note { color: #555; font-size: 0.85rem; margin-top: 4px; }
 .stats { font-size: 0.8rem; color: #555; margin-top: 2px; }
-.order-content { white-space: pre-wrap; word-break: break-word; line-height: 1.5; }
+.order-content { white-space: pre-wrap; word-break: break-word; line-height: 1.6; }
 #status { padding: 10px; border-radius: 8px; background: #fff3cd; margin-bottom: 10px; font-size: 0.9rem; }
 .lock-overlay { background: #fff; border: 2px dashed #ddd; border-radius: 12px; padding: 20px; text-align: center; }
 </style>
@@ -86,7 +86,7 @@ button.small-btn { width: auto; padding: 6px 10px; margin: 0 2px; font-size: 0.8
   </div>
   <div id="ownerContent" class="hidden">
     <h2>新增訂單（店家用）</h2>
-    <textarea id="orderContent" rows="6" placeholder="訂單內容 / 地址（可貼上原始格式）"></textarea>
+    <textarea id="orderContent" rows="8" placeholder="訂單內容 / 地址（可貼上原始格式，換行會保留）"></textarea>
     <input type="text" id="orderNote" placeholder="備註（選填）">
     <button id="suggestBtn">建議派單</button>
     <button id="createReservationBtn" class="warning">建立預約單（不指定司機）</button>
@@ -185,6 +185,16 @@ function shiftLabel(s) {
 function isTimedOut(order) {
   if (order.status !== 'pending' || !order.assignedAt) return false;
   return Date.now() - new Date(order.assignedAt).getTime() > TIMEOUT_MS;
+}
+
+// 把換行轉成 <br>，同時跳脫 HTML
+function formatContent(text) {
+  if (!text) return '';
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/\n/g, '<br>');
 }
 
 function listenData() {
@@ -325,8 +335,8 @@ let pending = null;
 
 function suggestAssignment() {
   if (!isOwnerUnlocked) return alert('請先解鎖店家功能');
-  const content = document.getElementById('orderContent').value.trim();
-  if (!content) return alert('請輸入訂單內容');
+  const content = document.getElementById('orderContent').value;
+  if (!content.trim()) return alert('請輸入訂單內容');
   const next = getNextDriver();
   if (!next) return alert('目前沒有司機上線');
   suggested = next;
@@ -338,8 +348,8 @@ function suggestAssignment() {
 
 async function createReservation() {
   if (!isOwnerUnlocked) return alert('請先解鎖店家功能');
-  const content = document.getElementById('orderContent').value.trim();
-  if (!content) return alert('請輸入訂單內容');
+  const content = document.getElementById('orderContent').value;
+  if (!content.trim()) return alert('請輸入訂單內容');
   const note = document.getElementById('orderNote').value.trim();
   const orderNumber = nextOrderId++;
   const now = new Date().toISOString();
@@ -528,7 +538,7 @@ function render() {
       <div class="order-item my-order">
         <div style="flex:1; margin-right:8px;">
           <strong>#${o.orderNumber}</strong> ${statusLabel(o)}<br>
-          <div class="order-content small">${o.content}</div>
+          <div class="order-content small">${formatContent(o.content)}</div>
           ${o.note ? `<div class="note">備註：${o.note}</div>` : ''}
         </div>
         <div>
@@ -552,7 +562,7 @@ function render() {
     <div class="order-item">
       <div style="flex:1; margin-right:8px;">
         <strong>#${o.orderNumber}</strong> ${statusLabel(o)}<br>
-        <div class="order-content small">${o.content}</div>
+        <div class="order-content small">${formatContent(o.content)}</div>
         ${o.note ? `<div class="note">備註：${o.note}</div>` : ''}
       </div>
       <div>
@@ -608,7 +618,7 @@ function render() {
     return `<div class="order-item ${o.driverId === myDriverId ? 'my-order' : ''}">
       <div style="flex:1; margin-right:8px;">
         <strong>#${o.orderNumber}</strong> → ${o.driverName || '未指派'} ${statusLabel(o)}<br>
-        <div class="order-content small">${o.content}</div>
+        <div class="order-content small">${formatContent(o.content)}</div>
         ${o.note ? `<div class="note">備註：${o.note}</div>` : ''}
         ${o.acceptedAt ? `<br><span class="small">接單時間：${new Date(o.acceptedAt).toLocaleString('zh-TW')}</span>` : ''}
         ${timedOut ? `<br><span class="small" style="color:#d32f2f;">已超過 3 分鐘未接單</span>` : ''}
@@ -637,7 +647,7 @@ function render() {
     <div class="order-item">
       <div style="flex:1;">
         <strong>#${o.orderNumber}</strong> → ${o.driverName || '未知'} <span class="completed-tag">已完成</span><br>
-        <div class="order-content small">${o.content}</div>
+        <div class="order-content small">${formatContent(o.content)}</div>
         ${o.note ? `<div class="note">備註：${o.note}</div>` : ''}
         ${o.completedAt ? `<br><span class="small">完成時間：${new Date(o.completedAt).toLocaleString('zh-TW')}</span>` : ''}
       </div>
