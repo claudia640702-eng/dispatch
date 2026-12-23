@@ -38,6 +38,7 @@ button.small-btn { width: auto; padding: 6px 10px; margin: 0 2px; font-size: 0.8
 .note { color: #555; font-size: 0.85rem; margin-top: 4px; }
 .stats { font-size: 0.8rem; color: #555; margin-top: 2px; }
 .order-content { white-space: pre-wrap; word-break: break-word; line-height: 1.6; }
+.editing { background: #fff8e1; border: 2px solid #ffb300; }
 #status { padding: 10px; border-radius: 8px; background: #fff3cd; margin-bottom: 10px; font-size: 0.9rem; }
 .lock-overlay { background: #fff; border: 2px dashed #ddd; border-radius: 12px; padding: 20px; text-align: center; }
 </style>
@@ -85,11 +86,13 @@ button.small-btn { width: auto; padding: 6px 10px; margin: 0 2px; font-size: 0.8
     <button id="unlockBtn">解鎖</button>
   </div>
   <div id="ownerContent" class="hidden">
-    <h2>新增訂單（店家用）</h2>
+    <h2 id="formTitle">新增訂單（店家用）</h2>
     <textarea id="orderContent" rows="8" placeholder="訂單內容 / 地址（可貼上原始格式，換行會保留）"></textarea>
     <input type="text" id="orderNote" placeholder="備註（選填）">
     <button id="suggestBtn">建議派單</button>
     <button id="createReservationBtn" class="warning">建立預約單（不指定司機）</button>
+    <button id="saveEditBtn" class="secondary hidden">儲存修改</button>
+    <button id="cancelEditBtn" class="gray hidden">取消修改</button>
     <div id="suggestionBox" class="suggestion hidden"></div>
     <div id="assignButtons" class="flex hidden">
       <button id="confirmAssignBtn" class="secondary">確認派單</button>
@@ -143,6 +146,7 @@ let nextOrderId = 1;
 let myDriverId = localStorage.getItem('myDriverId') || null;
 let lastAssignedDriverId = localStorage.getItem('lastAssignedDriverId') || null;
 let isOwnerUnlocked = sessionStorage.getItem('ownerUnlocked') === 'true';
+let editingOrderId = null;
 const TIMEOUT_MS = 3 * 60 * 1000;
 
 function showStatus(msg) {
@@ -187,7 +191,6 @@ function isTimedOut(order) {
   return Date.now() - new Date(order.assignedAt).getTime() > TIMEOUT_MS;
 }
 
-// 把換行轉成 <br>，同時跳脫 HTML
 function formatContent(text) {
   if (!text) return '';
   return text
@@ -222,6 +225,8 @@ function bindEvents() {
   document.getElementById('manualAssignBtn').onclick = manualAssign;
   document.getElementById('assignSelectedBtn').onclick = assignToSelected;
   document.getElementById('clearCompletedBtn').onclick = clearCompletedOrders;
+  document.getElementById('saveEditBtn').onclick = saveEdit;
+  document.getElementById('cancelEditBtn').onclick = cancelEdit;
 }
 
 function unlockOwner() {
@@ -234,6 +239,51 @@ function unlockOwner() {
     document.getElementById('ownerPin').value = '';
   } else {
     alert('密碼錯誤');
+  }
+}
+
+function startEdit(orderId) {
+  if (!isOwnerUnlocked) return alert('請先解鎖店家功能');
+  const order = orders.find(o => o.id === orderId);
+  if (!order) return;
+  editingOrderId = orderId;
+  document.getElementById('orderContent').value = order.content || '';
+  document.getElementById('orderNote').value = order.note || '';
+  document.getElementById('formTitle').textContent = `修改訂單 #${order.orderNumber}`;
+  document.getElementById('suggestBtn').classList.add('hidden');
+  document.getElementById('createReservationBtn').classList.add('hidden');
+  document.getElementById('saveEditBtn').classList.remove('hidden');
+  document.getElementById('cancelEditBtn').classList.remove('hidden');
+  document.getElementById('ownerContent').classList.add('editing');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function cancelEdit() {
+  editingOrderId = null;
+  document.getElementById('orderContent').value = '';
+  document.getElementById('orderNote').value = '';
+  document.getElementById('formTitle').textContent = '新增訂單（店家用）';
+  document.getElementById('suggestBtn').classList.remove('hidden');
+  document.getElementById('createReservationBtn').classList.remove('hidden');
+  document.getElementById('saveEditBtn').classList.add('hidden');
+  document.getElementById('cancelEditBtn').classList.add('hidden');
+  document.getElementById('ownerContent').classList.remove('editing');
+}
+
+async function saveEdit() {
+  if (!editingOrderId) return;
+  const content = document.getElementById('orderContent').value;
+  if (!content.trim()) return alert('訂單內容不能空白');
+  const note = document.getElementById('orderNote').value.trim();
+  try {
+    await updateDoc(doc(db, 'orders', editingOrderId), {
+      content,
+      note: note || ''
+    });
+    alert('已更新訂單內容');
+    cancelEdit();
+  } catch (err) {
+    alert('修改失敗：' + err.message);
   }
 }
 
@@ -567,6 +617,7 @@ function render() {
       </div>
       <div>
         <button class="secondary small-btn" data-action="claim" data-id="${o.id}">我要接</button>
+        ${isOwnerUnlocked ? `<button class="warning small-btn" data-action="edit" data-id="${o.id}">修改</button>` : ''}
         ${isOwnerUnlocked ? `<button class="danger small-btn" data-action="deleteOrder" data-id="${o.id}">刪除</button>` : ''}
       </div>
     </div>
@@ -576,6 +627,7 @@ function render() {
     const btn = e.target.closest('button');
     if (!btn) return;
     if (btn.dataset.action === 'claim') claimReservation(btn.dataset.id);
+    if (btn.dataset.action === 'edit') startEdit(btn.dataset.id);
     if (btn.dataset.action === 'deleteOrder') deleteOrder(btn.dataset.id);
   };
 
@@ -615,6 +667,7 @@ function render() {
     const timedOut = isTimedOut(o);
     const canReject = isOwnerUnlocked || o.driverId === myDriverId;
     const canDelete = isOwnerUnlocked && (o.status === 'pending' || o.status === 'rejected');
+    const canEdit = isOwnerUnlocked && (o.status === 'pending' || o.status === 'rejected');
     return `<div class="order-item ${o.driverId === myDriverId ? 'my-order' : ''}">
       <div style="flex:1; margin-right:8px;">
         <strong>#${o.orderNumber}</strong> → ${o.driverName || '未指派'} ${statusLabel(o)}<br>
@@ -626,6 +679,7 @@ function render() {
       <div class="flex" style="width:auto;">
         ${o.status === 'accepted' ? `<button class="secondary small-btn" data-action="complete" data-id="${o.id}">完成</button>` : ''}
         ${canReject && (o.status === 'pending' || o.status === 'rejected' || timedOut) ? `<button class="warning small-btn" data-action="reject" data-id="${o.id}">轉派下一位</button>` : ''}
+        ${canEdit ? `<button class="warning small-btn" data-action="edit" data-id="${o.id}">修改</button>` : ''}
         ${canDelete ? `<button class="danger small-btn" data-action="deleteOrder" data-id="${o.id}">刪除</button>` : ''}
         ${isOwnerUnlocked ? `<button class="gray small-btn" data-action="cancel" data-id="${o.id}">取消</button>` : ''}
       </div>
@@ -638,6 +692,7 @@ function render() {
     const id = btn.dataset.id;
     if (btn.dataset.action === 'complete') completeOrder(id);
     if (btn.dataset.action === 'reject') rejectOrder(id);
+    if (btn.dataset.action === 'edit') startEdit(id);
     if (btn.dataset.action === 'deleteOrder') deleteOrder(id);
     if (btn.dataset.action === 'cancel') cancelOrder(id);
   };
